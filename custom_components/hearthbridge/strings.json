@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Masterbuilt WiFi Account",
+        "description": "Sign in to automatically discover all Masterbuilt WiFi smokers (Gravity Series, AutoIgnite, 710 Electric, and Classic MES) as native Home Assistant devices.",
+        "data": {
+          "email": "Masterbuilt Email",
+          "password": "Password",
+          "region": "Account Region",
+          "temp_unit": "Preferred Temperature Unit",
+          "weather_enabled": "Log outdoor weather (Open-Meteo, no key required)",
+          "enable_classic_mes": "Include Classic MES WiFi models",
+          "safety_lock_remote_power_on": "Safety lock remote power-ON"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Could not authenticate with Masterbuilt cloud. Check email, password, and region.",
+      "cannot_connect": "Unable to reach Masterbuilt servers. Try again shortly."
+    },
+    "abort": {
+      "already_configured": "This Masterbuilt account is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HearthBridge Options",
+        "data": {
+          "poll_interval_sec": "Poll interval (seconds)",
+          "stale_threshold_sec": "WiFi stale-data watchdog threshold (seconds)",
+          "pit_drop_delta_f": "Pit temperature drop alert delta (°F)",
+          "pit_spike_delta_f": "Pit temperature spike alert delta (°F)",
+          "weather_enabled": "Log outdoor weather snapshots",
+          "latitude": "Weather latitude",
+          "longitude": "Weather longitude",
+          "safety_lock_remote_power_on": "Safety lock remote power-ON"
+        }
+      }
+    }
+  }
+}

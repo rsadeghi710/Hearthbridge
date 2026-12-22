@@ -1,0 +1,38 @@
+export_history:
+  name: Export Cook History & Weather
+  description: Writes weather-joined telemetry CSV and session JSON files to /config/www/hearthbridge/.
+  fields:
+    format:
+      name: Format
+      description: File format to export (csv or json).
+      default: csv
+      selector:
+        select:
+          options:
+            - csv
+            - json
+
+log_cook_event:
+  name: Log Cook Event
+  description: Tags a wrap, spritz, fuel refill, or note event so ETA learning accounts for human actions.
+  fields:
+    device_id:
+      name: Smoker device ID
+      required: false
+      selector:
+        text:
+    event_type:
+      name: Event type
+      default: note
+      selector:
+        select:
+          options:
+            - wrap
+            - spritz
+            - fuel
+            - note
+    label:
+      name: Label
+      required: true
+      selector:
+        text:

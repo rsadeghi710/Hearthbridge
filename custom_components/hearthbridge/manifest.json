@@ -1,0 +1,12 @@
+{
+  "domain": "hearthbridge",
+  "name": "HearthBridge — Masterbuilt WiFi",
+  "codeowners": ["@rsadeghi710"],
+  "config_flow": true,
+  "documentation": "https://github.com/rsadeghi710/Hearthbridge",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/rsadeghi710/Hearthbridge/issues",
+  "requirements": [],
+  "version": "1.4.0"
+}
