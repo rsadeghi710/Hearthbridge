@@ -3,14 +3,48 @@
     "step": {
       "user": {
         "title": "Choose Connection Mode",
-        "description": "Select how to connect to your Masterbuilt WiFi smokers (no Bluetooth adapter required).",
+        "description": "Select how to connect your Masterbuilt WiFi smokers (no Bluetooth adapter required).",
         "data": {
           "auth_mode": "Connection Mode"
         }
       },
-      "cloud": {
-        "title": "Connect Masterbuilt Cloud Account",
-        "description": "Sign in with your Masterbuilt credentials. Leave API Base URL blank to use the regional default. {detail}",
+      "email_otp": {
+        "title": "Send Email Verification Code",
+        "description": "Enter your Masterbuilt account email to receive a one-time 2FA verification code. No password required. {detail}",
+        "data": {
+          "email": "Masterbuilt Email",
+          "region": "Account Region",
+          "api_base_url": "Custom API Base URL (optional)",
+          "otp_request_path": "Request Code Endpoint Path (optional)",
+          "otp_verify_path": "Verify Code Endpoint Path (optional)",
+          "temp_unit": "Preferred Temperature Unit",
+          "weather_enabled": "Log outdoor weather (Open-Meteo, no key required)",
+          "enable_classic_mes": "Include Classic MES WiFi models",
+          "safety_lock_remote_power_on": "Safety lock remote power-ON"
+        }
+      },
+      "verify_otp": {
+        "title": "Enter Email Verification Code",
+        "description": "Enter the one-time 2FA code sent to {email}. {detail}",
+        "data": {
+          "otp_code": "Verification Code"
+        }
+      },
+      "token": {
+        "title": "Connect with Bearer Token / Bridge URL",
+        "description": "Provide a working Masterbuilt API/proxy base URL and bearer token. {detail}",
+        "data": {
+          "api_base_url": "API or Bridge Base URL",
+          "access_token": "Bearer Token",
+          "refresh_token": "Refresh Token (optional)",
+          "temp_unit": "Preferred Temperature Unit",
+          "weather_enabled": "Log outdoor weather (Open-Meteo, no key required)",
+          "safety_lock_remote_power_on": "Safety lock remote power-ON"
+        }
+      },
+      "password": {
+        "title": "Legacy Classic Email & Password",
+        "description": "For older Masterbuilt Classic accounts or custom proxies that accept passwords. {detail}",
         "data": {
           "email": "Masterbuilt Email",
           "password": "Password",
@@ -22,26 +56,17 @@
           "enable_classic_mes": "Include Classic MES WiFi models",
           "safety_lock_remote_power_on": "Safety lock remote power-ON"
         }
-      },
-      "token": {
-        "title": "Connect with Bearer Token / Bridge URL",
-        "description": "Provide a working Masterbuilt API/proxy base URL and bearer token. {detail}",
-        "data": {
-          "api_base_url": "API or Bridge Base URL",
-          "access_token": "Bearer Token",
-          "temp_unit": "Preferred Temperature Unit",
-          "weather_enabled": "Log outdoor weather (Open-Meteo, no key required)",
-          "safety_lock_remote_power_on": "Safety lock remote power-ON"
-        }
       }
     },
     "error": {
-      "invalid_auth": "Login rejected — check Home Assistant logs for the exact HTTP response.",
-      "route_not_found": "Login endpoint returned 404. Masterbuilt uses an undocumented cloud auth route; update the Login Endpoint Path, use Token mode, or check the README.",
+      "invalid_auth": "Request rejected — check Home Assistant logs for the exact HTTP response.",
+      "invalid_otp": "Verification code was rejected or expired. Request a new code and check HA logs.",
+      "route_not_found": "Endpoint returned 404. Masterbuilt uses undocumented auth routes; update the path fields or share the log response.",
       "cannot_connect": "Unable to reach the configured server URL. Check Home Assistant logs for details."
     },
     "abort": {
-      "already_configured": "This Masterbuilt account is already configured."
+      "already_configured": "This Masterbuilt account is already configured.",
+      "reauth_successful": "Masterbuilt email verification completed."
     }
   },
   "options": {

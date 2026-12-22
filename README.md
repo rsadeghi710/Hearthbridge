@@ -21,8 +21,9 @@ Supported families:
 
 1. Go to **Settings → Devices & Services → Add Integration**.
 2. Search for **HearthBridge**.
-3. Sign in with your Masterbuilt email, password, and region (`us`, `eu`, or `au`).
-4. HearthBridge automatically creates a native Home Assistant **Device** for each smoker on your account with:
+3. Choose **Masterbuilt Email Verification Code (2FA, no password)**, enter your Masterbuilt email and region (`us`, `eu`, or `au`), then enter the one-time code sent to your email.
+4. HearthBridge stores the session and refresh tokens securely (no password stored) and automatically prompts for a fresh email code via Home Assistant reauthentication if a token ever expires.
+5. HearthBridge automatically creates a native Home Assistant **Device** for each smoker on your account with:
    - Pit temperature, setpoint control, fan/heat duty %, WiFi RSSI, and cloud heartbeat data-age watchdog
    - Up to 4 meat probes with target setpoints, wrapped toggles, early-pull alerts, and doneness binary sensors
    - Stall-aware learned **ETA remaining** and **predicted finish time** calibrated from past cooks

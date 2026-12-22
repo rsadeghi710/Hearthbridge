@@ -1,4 +1,4 @@
-"""Unified Masterbuilt WiFi API client and Open-Meteo weather fetcher."""
+"""Unified Masterbuilt WiFi API client with Email OTP/2FA, token refresh, and Open-Meteo weather."""
 from __future__ import annotations
 
 import logging
@@ -8,7 +8,14 @@ from typing import Any
 
 import aiohttp
 
-from .const import CAS_BASE_URLS, CLASSIC_MES_MODELS, DEFAULT_AUTH_PATH
+from .const import (
+    CAS_BASE_URLS,
+    CLASSIC_MES_MODELS,
+    DEFAULT_AUTH_PATH,
+    DEFAULT_OTP_REQUEST_PATH,
+    DEFAULT_OTP_VERIFY_PATH,
+    DEFAULT_REFRESH_PATH,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -16,7 +23,7 @@ OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 
 
 class HearthBridgeAuthError(Exception):
-    """Raised when Masterbuilt credentials or login route are rejected."""
+    """Raised when Masterbuilt credentials, OTP code, or auth route are rejected."""
 
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
@@ -27,30 +34,46 @@ class HearthBridgeConnectionError(Exception):
     """Raised when Masterbuilt cloud cannot be reached."""
 
 
-def _extract_token(payload: Any) -> str | None:
-    """Extract JWT/bearer token from common REST, Firebase, or Cognito JSON payloads."""
+def _extract_tokens(payload: Any) -> dict[str, str | None]:
+    """Extract access/id token, refresh token, and optional challenge session."""
+    result: dict[str, str | None] = {
+        "access_token": None,
+        "refresh_token": None,
+        "session": None,
+    }
     if not isinstance(payload, dict):
-        return None
-    for key in ("token", "access_token", "id_token", "idToken", "jwt"):
-        val = payload.get(key)
-        if isinstance(val, str) and val:
-            return val
-    data = payload.get("data")
-    if isinstance(data, dict):
-        nested = _extract_token(data)
-        if nested:
-            return nested
-    auth_result = payload.get("AuthenticationResult")
-    if isinstance(auth_result, dict):
-        for key in ("IdToken", "AccessToken"):
-            val = auth_result.get(key)
-            if isinstance(val, str) and val:
-                return val
-    return None
+        return result
+
+    sources: list[dict[str, Any]] = [payload]
+    if isinstance(payload.get("data"), dict):
+        sources.append(payload["data"])
+    if isinstance(payload.get("AuthenticationResult"), dict):
+        sources.append(payload["AuthenticationResult"])
+
+    for src in sources:
+        if not result["access_token"]:
+            for key in ("access_token", "id_token", "idToken", "token", "jwt", "IdToken", "AccessToken"):
+                val = src.get(key)
+                if isinstance(val, str) and val:
+                    result["access_token"] = val
+                    break
+        if not result["refresh_token"]:
+            for key in ("refresh_token", "refreshToken", "RefreshToken"):
+                val = src.get(key)
+                if isinstance(val, str) and val:
+                    result["refresh_token"] = val
+                    break
+        if not result["session"]:
+            for key in ("session", "Session", "challenge_token", "nonce", "state", "request_id"):
+                val = src.get(key)
+                if isinstance(val, str) and val:
+                    result["session"] = val
+                    break
+    return result
 
 
 class MasterbuiltApiClient:
-    """Async client covering Gravity Series, AutoIgnite, 710 Electric, and Classic MES."""
+    """Async client supporting passwordless Email OTP/2FA, refresh tokens, and legacy login."""
 
     def __init__(
         self,
@@ -62,32 +85,47 @@ class MasterbuiltApiClient:
         safety_lock_power_on: bool = True,
         api_base_url: str | None = None,
         auth_path: str = DEFAULT_AUTH_PATH,
+        otp_request_path: str = DEFAULT_OTP_REQUEST_PATH,
+        otp_verify_path: str = DEFAULT_OTP_VERIFY_PATH,
+        refresh_path: str = DEFAULT_REFRESH_PATH,
         access_token: str | None = None,
+        refresh_token: str | None = None,
     ) -> None:
         self._session = session
         self._email = email
         self._password = password
         self._base_url = (api_base_url or CAS_BASE_URLS.get(region, CAS_BASE_URLS["us"])).rstrip("/")
-        self._auth_path = auth_path if auth_path.startswith("/") else f"/{auth_path}"
+        self._auth_path = self._norm_path(auth_path)
+        self._otp_request_path = self._norm_path(otp_request_path)
+        self._otp_verify_path = self._norm_path(otp_verify_path)
+        self._refresh_path = self._norm_path(refresh_path)
         self._enable_classic = enable_classic_mes
         self._safety_lock = safety_lock_power_on
         self._token: str | None = access_token.strip() if access_token else None
-        self._static_token = bool(self._token)
+        self._refresh_token: str | None = refresh_token.strip() if refresh_token else None
         self._last_shadow_ts: dict[str, float] = {}
+        self.on_token_update: Any = None
 
-    async def async_authenticate(self) -> str:
-        """Authenticate against configured Masterbuilt CAS endpoint and log diagnostics."""
-        if self._static_token and self._token:
-            return self._token
+    @staticmethod
+    def _norm_path(path: str) -> str:
+        clean = path.strip() or "/"
+        return clean if clean.startswith("/") else f"/{clean}"
 
-        url = f"{self._base_url}{self._auth_path}"
+    @property
+    def access_token(self) -> str | None:
+        return self._token
+
+    @property
+    def refresh_token(self) -> str | None:
+        return self._refresh_token
+
+    async def _post_auth_json(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        url = f"{self._base_url}{path}"
         headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
             "User-Agent": "Masterbuilt/3.0 (HomeAssistant HearthBridge)",
         }
-        body = {"email": self._email, "password": self._password}
-
         try:
             async with self._session.post(
                 url,
@@ -97,78 +135,132 @@ class MasterbuiltApiClient:
             ) as resp:
                 raw_text = await resp.text()
                 if resp.status == 404:
-                    _LOGGER.error(
-                        "Masterbuilt login endpoint returned 404 Not Found at %s. "
-                        "Response: %s",
-                        url,
-                        raw_text[:300],
-                    )
+                    _LOGGER.error("Masterbuilt endpoint 404 at %s: %s", url, raw_text[:300])
                     raise HearthBridgeAuthError(
-                        f"HTTP 404 at {url} — login route not found. "
-                        "Masterbuilt uses an undocumented cloud auth endpoint; "
-                        "supply the exact auth path, use Token mode, or see README.",
+                        f"HTTP 404 at {url} — endpoint not found. "
+                        "Update the path in setup or share this log line to wire the exact route.",
                         status=404,
-                    )
-                if resp.status in (401, 403):
-                    _LOGGER.error(
-                        "Masterbuilt login rejected (HTTP %s) at %s. Response: %s",
-                        resp.status,
-                        url,
-                        raw_text[:300],
-                    )
-                    raise HearthBridgeAuthError(
-                        f"HTTP {resp.status} from {url}: {raw_text[:180] or 'Unauthorized'}",
-                        status=resp.status,
                     )
                 if resp.status >= 400:
                     _LOGGER.error(
-                        "Masterbuilt login error HTTP %s at %s. Response: %s",
+                        "Masterbuilt auth HTTP %s at %s: %s",
                         resp.status,
                         url,
                         raw_text[:300],
                     )
                     raise HearthBridgeAuthError(
-                        f"HTTP {resp.status} from {url}: {raw_text[:180]}",
+                        f"HTTP {resp.status} from {url}: {raw_text[:180] or 'Request rejected'}",
                         status=resp.status,
                     )
-
+                if not raw_text.strip():
+                    return {}
                 try:
                     payload = await resp.json(content_type=None)
-                except Exception as parse_err:
-                    _LOGGER.error(
-                        "Non-JSON response from %s: %s", url, raw_text[:300]
-                    )
-                    raise HearthBridgeAuthError(
-                        f"Non-JSON response from {url} (HTTP {resp.status})"
-                    ) from parse_err
-
-                token = _extract_token(payload)
-                if not token:
-                    _LOGGER.error(
-                        "No bearer token found in response keys %s from %s",
-                        list(payload.keys()) if isinstance(payload, dict) else type(payload).__name__,
-                        url,
-                    )
-                    raise HearthBridgeAuthError(
-                        f"Authenticated HTTP {resp.status} at {url}, but no token key was recognized."
-                    )
-                self._token = token
-                return token
+                    return payload if isinstance(payload, dict) else {"data": payload}
+                except Exception:
+                    _LOGGER.error("Non-JSON auth response from %s: %s", url, raw_text[:300])
+                    return {}
         except HearthBridgeAuthError:
             raise
         except aiohttp.ClientError as err:
             _LOGGER.error("Connection failed to %s: %s", url, err)
             raise HearthBridgeConnectionError(f"Could not connect to {url}: {err}") from err
 
+    async def async_request_email_otp(self, email: str) -> str | None:
+        """Step 1: Request a one-time 2FA verification code sent to the user's email."""
+        payload = await self._post_auth_json(
+            self._otp_request_path,
+            {"email": email.strip()},
+        )
+        tokens = _extract_tokens(payload)
+        return tokens["session"]
+
+    async def async_verify_email_otp(
+        self,
+        email: str,
+        code: str,
+        session_token: str | None = None,
+    ) -> dict[str, str | None]:
+        """Step 2: Exchange emailed 2FA code for access/ID and refresh tokens."""
+        body: dict[str, Any] = {
+            "email": email.strip(),
+            "code": code.strip(),
+        }
+        if session_token:
+            body["session"] = session_token
+        payload = await self._post_auth_json(self._otp_verify_path, body)
+        tokens = _extract_tokens(payload)
+        if not tokens["access_token"]:
+            _LOGGER.error(
+                "OTP verify succeeded but no token found in keys %s",
+                list(payload.keys()),
+            )
+            raise HearthBridgeAuthError(
+                "Verification returned OK, but no access/ID token field was recognized."
+            )
+        self._token = tokens["access_token"]
+        if tokens["refresh_token"]:
+            self._refresh_token = tokens["refresh_token"]
+        if self.on_token_update:
+            self.on_token_update(self._token, self._refresh_token)
+        return tokens
+
+    async def async_refresh_access_token(self) -> str:
+        """Refresh expired access token using the stored refresh token."""
+        if not self._refresh_token:
+            raise HearthBridgeAuthError(
+                "Session expired and no refresh token is available. Re-authenticate via email code.",
+                status=401,
+            )
+        payload = await self._post_auth_json(
+            self._refresh_path,
+            {"refresh_token": self._refresh_token},
+        )
+        tokens = _extract_tokens(payload)
+        if not tokens["access_token"]:
+            raise HearthBridgeAuthError(
+                "Refresh succeeded but no access token returned. Re-authenticate via email code.",
+                status=401,
+            )
+        self._token = tokens["access_token"]
+        if tokens["refresh_token"]:
+            self._refresh_token = tokens["refresh_token"]
+        if self.on_token_update:
+            self.on_token_update(self._token, self._refresh_token)
+        return self._token
+
+    async def async_authenticate(self) -> str:
+        """Legacy email+password login for Classic accounts or custom bridges."""
+        if self._token:
+            return self._token
+        payload = await self._post_auth_json(
+            self._auth_path,
+            {"email": self._email, "password": self._password},
+        )
+        tokens = _extract_tokens(payload)
+        if not tokens["access_token"]:
+            raise HearthBridgeAuthError("No bearer token found in login response.")
+        self._token = tokens["access_token"]
+        if tokens["refresh_token"]:
+            self._refresh_token = tokens["refresh_token"]
+        if self.on_token_update:
+            self.on_token_update(self._token, self._refresh_token)
+        return self._token
+
     async def async_get_devices(self) -> dict[str, dict[str, Any]]:
         """Discover and normalize all WiFi smokers on the account."""
         if not self._token:
-            await self.async_authenticate()
+            if self._refresh_token:
+                await self.async_refresh_access_token()
+            elif self._password:
+                await self.async_authenticate()
+            else:
+                raise HearthBridgeAuthError(
+                    "No valid session token. Re-authenticate with email verification code.",
+                    status=401,
+                )
 
-        headers = {
-            "Authorization": f"Bearer {self._token}",
-            "Accept": "application/json",
-        }
+        headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
         url = f"{self._base_url}/v1/devices"
         try:
             async with self._session.get(
@@ -176,25 +268,31 @@ class MasterbuiltApiClient:
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=15),
             ) as resp:
-                if resp.status == 401 and not self._static_token:
-                    await self.async_authenticate()
+                if resp.status == 401:
+                    if self._refresh_token:
+                        await self.async_refresh_access_token()
+                    elif self._password:
+                        self._token = None
+                        await self.async_authenticate()
+                    else:
+                        raise HearthBridgeAuthError(
+                            "Masterbuilt token expired. Re-authenticate via email code.",
+                            status=401,
+                        )
                     headers["Authorization"] = f"Bearer {self._token}"
                     async with self._session.get(
                         url,
                         headers=headers,
                         timeout=aiohttp.ClientTimeout(total=15),
                     ) as retry_resp:
+                        if retry_resp.status in (401, 403):
+                            raise HearthBridgeAuthError("Masterbuilt session expired.", status=retry_resp.status)
                         retry_resp.raise_for_status()
                         data = await retry_resp.json(content_type=None)
                 else:
                     if resp.status >= 400:
                         text = await resp.text()
-                        _LOGGER.error(
-                            "Device list failed HTTP %s at %s: %s",
-                            resp.status,
-                            url,
-                            text[:300],
-                        )
+                        _LOGGER.error("Device list HTTP %s at %s: %s", resp.status, url, text[:300])
                     resp.raise_for_status()
                     data = await resp.json(content_type=None)
         except aiohttp.ClientError as err:
@@ -253,7 +351,6 @@ class MasterbuiltApiClient:
         }
 
     async def async_send_command(self, device_id: str, command: dict[str, Any]) -> bool:
-        """Send control command to Masterbuilt device shadow / configured endpoint."""
         action = command.get("action")
         if action == "power_on" and self._safety_lock:
             _LOGGER.warning("Blocked remote power_on for %s (safety lock enabled)", device_id)
@@ -277,7 +374,7 @@ class MasterbuiltApiClient:
         if not desired:
             return False
         if not self._token:
-            await self.async_authenticate()
+            await self.async_refresh_access_token()
 
         headers = {"Authorization": f"Bearer {self._token}"}
         async with self._session.post(
@@ -289,7 +386,6 @@ class MasterbuiltApiClient:
             return resp.status < 300
 
     async def async_fetch_weather(self, lat: float, lon: float) -> dict[str, Any]:
-        """Fetch keyless outdoor weather snapshot from Open-Meteo."""
         params = {
             "latitude": lat,
             "longitude": lon,

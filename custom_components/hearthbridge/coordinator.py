@@ -9,9 +9,14 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import HearthBridgeConnectionError, MasterbuiltApiClient
+from .api import (
+    HearthBridgeAuthError,
+    HearthBridgeConnectionError,
+    MasterbuiltApiClient,
+)
 from .const import (
     CONF_LATITUDE,
     CONF_LONGITUDE,
@@ -91,6 +96,8 @@ class HearthBridgeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         try:
             devices = await self.client.async_get_devices()
+        except HearthBridgeAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
         except HearthBridgeConnectionError as err:
             raise UpdateFailed(f"Error communicating with Masterbuilt cloud: {err}") from err
 

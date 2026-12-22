@@ -12,11 +12,18 @@ from .const import (
     CONF_AUTH_PATH,
     CONF_CLASSIC_MES,
     CONF_EMAIL,
+    CONF_OTP_REQUEST_PATH,
+    CONF_OTP_VERIFY_PATH,
     CONF_PASSWORD,
+    CONF_REFRESH_PATH,
+    CONF_REFRESH_TOKEN,
     CONF_REGION,
     CONF_SAFETY_LOCK,
     DEFAULT_AUTH_PATH,
     DEFAULT_CLASSIC_MES,
+    DEFAULT_OTP_REQUEST_PATH,
+    DEFAULT_OTP_VERIFY_PATH,
+    DEFAULT_REFRESH_PATH,
     DEFAULT_REGION,
     DEFAULT_SAFETY_LOCK,
     DOMAIN,
@@ -35,12 +42,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         region=entry.data.get(CONF_REGION, DEFAULT_REGION),
         api_base_url=entry.data.get(CONF_API_BASE_URL),
         auth_path=entry.data.get(CONF_AUTH_PATH, DEFAULT_AUTH_PATH),
+        otp_request_path=entry.data.get(CONF_OTP_REQUEST_PATH, DEFAULT_OTP_REQUEST_PATH),
+        otp_verify_path=entry.data.get(CONF_OTP_VERIFY_PATH, DEFAULT_OTP_VERIFY_PATH),
+        refresh_path=entry.data.get(CONF_REFRESH_PATH, DEFAULT_REFRESH_PATH),
         access_token=entry.data.get(CONF_ACCESS_TOKEN),
+        refresh_token=entry.data.get(CONF_REFRESH_TOKEN),
         enable_classic_mes=entry.data.get(CONF_CLASSIC_MES, DEFAULT_CLASSIC_MES),
         safety_lock_power_on=entry.options.get(
             CONF_SAFETY_LOCK, entry.data.get(CONF_SAFETY_LOCK, DEFAULT_SAFETY_LOCK)
         ),
     )
+
+    def _persist_tokens(access: str | None, refresh: str | None) -> None:
+        hass.config_entries.async_update_entry(
+            entry,
+            data={
+                **entry.data,
+                CONF_ACCESS_TOKEN: access,
+                CONF_REFRESH_TOKEN: refresh,
+            },
+        )
+
+    client.on_token_update = _persist_tokens
 
     coordinator = HearthBridgeCoordinator(hass, entry, client)
     await coordinator.async_init_storage()
@@ -81,7 +104,6 @@ async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload a HearthBridge config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
