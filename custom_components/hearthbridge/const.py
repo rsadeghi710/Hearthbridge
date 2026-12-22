@@ -4,9 +4,13 @@ from __future__ import annotations
 DOMAIN = "hearthbridge"
 PLATFORMS = ["sensor", "binary_sensor", "number", "switch", "button"]
 
+CONF_AUTH_MODE = "auth_mode"
 CONF_EMAIL = "email"
 CONF_PASSWORD = "password"
 CONF_REGION = "region"
+CONF_API_BASE_URL = "api_base_url"
+CONF_AUTH_PATH = "auth_path"
+CONF_ACCESS_TOKEN = "access_token"
 CONF_TEMP_UNIT = "temp_unit"
 CONF_POLL_INTERVAL = "poll_interval_sec"
 CONF_WEATHER_ENABLED = "weather_enabled"
@@ -18,7 +22,13 @@ CONF_PIT_DROP_DELTA = "pit_drop_delta_f"
 CONF_PIT_SPIKE_DELTA = "pit_spike_delta_f"
 CONF_CLASSIC_MES = "enable_classic_mes"
 
+AUTH_MODE_CLOUD = "cloud"
+AUTH_MODE_TOKEN = "token"
+
+DEFAULT_AUTH_MODE = AUTH_MODE_CLOUD
 DEFAULT_REGION = "us"
+DEFAULT_API_BASE_URL = "https://cas.masterbuilt.com"
+DEFAULT_AUTH_PATH = "/v1/auth/login"
 DEFAULT_TEMP_UNIT = "F"
 DEFAULT_POLL_INTERVAL = 15
 DEFAULT_WEATHER_ENABLED = True

@@ -2,22 +2,43 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect Masterbuilt WiFi Account",
-        "description": "Sign in to automatically discover all Masterbuilt WiFi smokers (Gravity Series, AutoIgnite, 710 Electric, and Classic MES) as native Home Assistant devices.",
+        "title": "Choose Connection Mode",
+        "description": "Select how to connect to your Masterbuilt WiFi smokers (no Bluetooth adapter required).",
+        "data": {
+          "auth_mode": "Connection Mode"
+        }
+      },
+      "cloud": {
+        "title": "Connect Masterbuilt Cloud Account",
+        "description": "Sign in with your Masterbuilt credentials. Leave API Base URL blank to use the regional default. {detail}",
         "data": {
           "email": "Masterbuilt Email",
           "password": "Password",
           "region": "Account Region",
+          "api_base_url": "Custom API Base URL (optional)",
+          "auth_path": "Login Endpoint Path (optional)",
           "temp_unit": "Preferred Temperature Unit",
           "weather_enabled": "Log outdoor weather (Open-Meteo, no key required)",
           "enable_classic_mes": "Include Classic MES WiFi models",
           "safety_lock_remote_power_on": "Safety lock remote power-ON"
         }
+      },
+      "token": {
+        "title": "Connect with Bearer Token / Bridge URL",
+        "description": "Provide a working Masterbuilt API/proxy base URL and bearer token. {detail}",
+        "data": {
+          "api_base_url": "API or Bridge Base URL",
+          "access_token": "Bearer Token",
+          "temp_unit": "Preferred Temperature Unit",
+          "weather_enabled": "Log outdoor weather (Open-Meteo, no key required)",
+          "safety_lock_remote_power_on": "Safety lock remote power-ON"
+        }
       }
     },
     "error": {
-      "invalid_auth": "Could not authenticate with Masterbuilt cloud. Check email, password, and region.",
-      "cannot_connect": "Unable to reach Masterbuilt servers. Try again shortly."
+      "invalid_auth": "Login rejected — check Home Assistant logs for the exact HTTP response.",
+      "route_not_found": "Login endpoint returned 404. Masterbuilt uses an undocumented cloud auth route; update the Login Endpoint Path, use Token mode, or check the README.",
+      "cannot_connect": "Unable to reach the configured server URL. Check Home Assistant logs for details."
     },
     "abort": {
       "already_configured": "This Masterbuilt account is already configured."

@@ -7,11 +7,15 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import MasterbuiltApiClient
 from .const import (
+    CONF_ACCESS_TOKEN,
+    CONF_API_BASE_URL,
+    CONF_AUTH_PATH,
     CONF_CLASSIC_MES,
     CONF_EMAIL,
     CONF_PASSWORD,
     CONF_REGION,
     CONF_SAFETY_LOCK,
+    DEFAULT_AUTH_PATH,
     DEFAULT_CLASSIC_MES,
     DEFAULT_REGION,
     DEFAULT_SAFETY_LOCK,
@@ -26,9 +30,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     session = async_get_clientsession(hass)
     client = MasterbuiltApiClient(
         session=session,
-        email=entry.data[CONF_EMAIL],
-        password=entry.data[CONF_PASSWORD],
+        email=entry.data.get(CONF_EMAIL, ""),
+        password=entry.data.get(CONF_PASSWORD, ""),
         region=entry.data.get(CONF_REGION, DEFAULT_REGION),
+        api_base_url=entry.data.get(CONF_API_BASE_URL),
+        auth_path=entry.data.get(CONF_AUTH_PATH, DEFAULT_AUTH_PATH),
+        access_token=entry.data.get(CONF_ACCESS_TOKEN),
         enable_classic_mes=entry.data.get(CONF_CLASSIC_MES, DEFAULT_CLASSIC_MES),
         safety_lock_power_on=entry.options.get(
             CONF_SAFETY_LOCK, entry.data.get(CONF_SAFETY_LOCK, DEFAULT_SAFETY_LOCK)

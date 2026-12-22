@@ -15,6 +15,13 @@ from .api import (
     MasterbuiltApiClient,
 )
 from .const import (
+    AUTH_MODE_CLOUD,
+    AUTH_MODE_TOKEN,
+    CAS_BASE_URLS,
+    CONF_ACCESS_TOKEN,
+    CONF_API_BASE_URL,
+    CONF_AUTH_MODE,
+    CONF_AUTH_PATH,
     CONF_CLASSIC_MES,
     CONF_EMAIL,
     CONF_LATITUDE,
@@ -28,6 +35,7 @@ from .const import (
     CONF_STALE_THRESHOLD,
     CONF_TEMP_UNIT,
     CONF_WEATHER_ENABLED,
+    DEFAULT_AUTH_PATH,
     DEFAULT_CLASSIC_MES,
     DEFAULT_PIT_DROP_DELTA,
     DEFAULT_PIT_SPIKE_DELTA,
@@ -49,32 +57,70 @@ class HearthBridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        if user_input is not None:
+            if user_input.get(CONF_AUTH_MODE) == AUTH_MODE_TOKEN:
+                return await self.async_step_token()
+            return await self.async_step_cloud()
+
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_AUTH_MODE, default=AUTH_MODE_CLOUD): vol.In(
+                        {
+                            AUTH_MODE_CLOUD: "Masterbuilt Cloud Account (Email & Password)",
+                            AUTH_MODE_TOKEN: "Existing Bearer Token / Custom Cloud Bridge URL",
+                        }
+                    )
+                }
+            ),
+        )
+
+    async def async_step_cloud(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
         errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {"detail": ""}
 
         if user_input is not None:
-            unique_id = f"{user_input[CONF_REGION]}:{user_input[CONF_EMAIL].strip().lower()}"
+            email = user_input[CONF_EMAIL].strip()
+            region = user_input[CONF_REGION]
+            base_url = user_input.get(CONF_API_BASE_URL, "").strip() or CAS_BASE_URLS[region]
+            auth_path = user_input.get(CONF_AUTH_PATH, DEFAULT_AUTH_PATH).strip() or DEFAULT_AUTH_PATH
+
+            unique_id = f"{region}:{email.lower()}"
             await self.async_set_unique_id(unique_id)
             self._abort_if_unique_id_configured()
 
             session = async_get_clientsession(self.hass)
             client = MasterbuiltApiClient(
                 session=session,
-                email=user_input[CONF_EMAIL].strip(),
+                email=email,
                 password=user_input[CONF_PASSWORD],
-                region=user_input[CONF_REGION],
+                region=region,
+                api_base_url=base_url,
+                auth_path=auth_path,
                 enable_classic_mes=user_input.get(CONF_CLASSIC_MES, DEFAULT_CLASSIC_MES),
                 safety_lock_power_on=user_input.get(CONF_SAFETY_LOCK, DEFAULT_SAFETY_LOCK),
             )
             try:
                 await client.async_authenticate()
-            except HearthBridgeAuthError:
-                errors["base"] = "invalid_auth"
-            except HearthBridgeConnectionError:
+            except HearthBridgeAuthError as err:
+                errors["base"] = "route_not_found" if err.status == 404 else "invalid_auth"
+                placeholders["detail"] = str(err)
+            except HearthBridgeConnectionError as err:
                 errors["base"] = "cannot_connect"
+                placeholders["detail"] = str(err)
             else:
                 return self.async_create_entry(
-                    title=f"Masterbuilt ({user_input[CONF_EMAIL].strip()})",
-                    data=user_input,
+                    title=f"Masterbuilt ({email})",
+                    data={
+                        **user_input,
+                        CONF_AUTH_MODE: AUTH_MODE_CLOUD,
+                        CONF_EMAIL: email,
+                        CONF_API_BASE_URL: base_url,
+                        CONF_AUTH_PATH: auth_path,
+                    },
                 )
 
         schema = vol.Schema(
@@ -82,13 +128,72 @@ class HearthBridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_EMAIL): str,
                 vol.Required(CONF_PASSWORD): str,
                 vol.Required(CONF_REGION, default=DEFAULT_REGION): vol.In(["us", "eu", "au"]),
+                vol.Optional(CONF_API_BASE_URL, default=""): str,
+                vol.Optional(CONF_AUTH_PATH, default=DEFAULT_AUTH_PATH): str,
                 vol.Optional(CONF_TEMP_UNIT, default=DEFAULT_TEMP_UNIT): vol.In(["F", "C"]),
                 vol.Optional(CONF_WEATHER_ENABLED, default=DEFAULT_WEATHER_ENABLED): bool,
                 vol.Optional(CONF_CLASSIC_MES, default=DEFAULT_CLASSIC_MES): bool,
                 vol.Optional(CONF_SAFETY_LOCK, default=DEFAULT_SAFETY_LOCK): bool,
             }
         )
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="cloud",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_token(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {"detail": ""}
+
+        if user_input is not None:
+            base_url = user_input[CONF_API_BASE_URL].strip().rstrip("/")
+            token = user_input[CONF_ACCESS_TOKEN].strip()
+            session = async_get_clientsession(self.hass)
+            client = MasterbuiltApiClient(
+                session=session,
+                api_base_url=base_url,
+                access_token=token,
+                enable_classic_mes=user_input.get(CONF_CLASSIC_MES, DEFAULT_CLASSIC_MES),
+                safety_lock_power_on=user_input.get(CONF_SAFETY_LOCK, DEFAULT_SAFETY_LOCK),
+            )
+            try:
+                await client.async_get_devices()
+            except HearthBridgeConnectionError as err:
+                errors["base"] = "cannot_connect"
+                placeholders["detail"] = str(err)
+            else:
+                return self.async_create_entry(
+                    title=f"Masterbuilt ({base_url})",
+                    data={
+                        **user_input,
+                        CONF_AUTH_MODE: AUTH_MODE_TOKEN,
+                        CONF_EMAIL: "token-mode",
+                        CONF_PASSWORD: "",
+                        CONF_REGION: DEFAULT_REGION,
+                        CONF_API_BASE_URL: base_url,
+                        CONF_ACCESS_TOKEN: token,
+                    },
+                )
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_API_BASE_URL, default=CAS_BASE_URLS["us"]): str,
+                vol.Required(CONF_ACCESS_TOKEN): str,
+                vol.Optional(CONF_TEMP_UNIT, default=DEFAULT_TEMP_UNIT): vol.In(["F", "C"]),
+                vol.Optional(CONF_WEATHER_ENABLED, default=DEFAULT_WEATHER_ENABLED): bool,
+                vol.Optional(CONF_SAFETY_LOCK, default=DEFAULT_SAFETY_LOCK): bool,
+            }
+        )
+        return self.async_show_form(
+            step_id="token",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders=placeholders,
+        )
 
     @staticmethod
     @callback
