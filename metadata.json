@@ -1,0 +1,6 @@
+{
+  "name": "HearthBridge for Home Assistant",
+  "description": "Native Home Assistant add-on and live telemetry workbench for all WiFi-connected Masterbuilt smokers with cook-time learning, alerts, weather logging, and data export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

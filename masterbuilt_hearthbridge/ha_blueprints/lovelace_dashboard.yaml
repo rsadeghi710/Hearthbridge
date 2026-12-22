@@ -1,0 +1,25 @@
+title: Smoker
+path: masterbuilt-smoker
+icon: mdi:grill
+panel: false
+cards:
+  - type: entities
+    title: Masterbuilt Gravity 800
+    show_header_toggle: false
+    entities:
+      - entity: number.hearthbridge_gravity_800_pit_target
+        name: Target Pit Temp
+      - entity: sensor.hearthbridge_gravity_800_pit_temp
+        name: Chamber Temp
+      - entity: sensor.hearthbridge_gravity_800_fan_duty
+        name: Fan / Heat Duty
+      - entity: sensor.hearthbridge_gravity_800_data_age
+        name: Cloud Heartbeat Age
+  - type: history-graph
+    title: Pit, Probes & Outdoor Weather (Last 8 Hours)
+    hours_to_show: 8
+    entities:
+      - sensor.hearthbridge_gravity_800_pit_temp
+      - sensor.hearthbridge_gravity_800_probe_1_temp
+      - sensor.hearthbridge_gravity_800_probe_2_temp
+      - sensor.hearthbridge_weather_ambient_temp
